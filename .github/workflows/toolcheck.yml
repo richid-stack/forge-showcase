@@ -59,10 +59,16 @@ jobs:
         run: |
           python brain/scripts/smoke.py 2>&1 | tee logs/smoke.log
 
+      - name: Python 3.11 (Blender's Python module requires it)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - name: Blender (bpy) Cycles render
         id: blender
         continue-on-error: true
         run: |
+          python --version
           pip install bpy 2>&1 | tail -n 3
           cat > render.py <<'EOF'
           import bpy, time
