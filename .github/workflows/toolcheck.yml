@@ -37,7 +37,15 @@ jobs:
       - name: Runner specs
         run: |
           mkdir -p logs reports
-          { nproc; free -g | sed -n 1,2p; df -h / | tail -1; python --version; ffmpeg -version | head -1; } 2>&1 | tee logs/runner.log
+          { nproc; free -g | sed -n 1,2p; df -h / | tail -1; python --version; } 2>&1 | tee logs/runner.log
+
+      - name: FFmpeg (video assembly)
+        id: ffmpeg
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          ffmpeg -version | head -1 | tee logs/ffmpeg.log
 
       - name: Python engineering tools
         id: pip_core
@@ -151,6 +159,7 @@ jobs:
             echo "| Check | Outcome |"
             echo "|---|---|"
             echo "| Private repo read with PRIVATE_REPO_ACCESS | ${{ steps.checkout_brain.outcome }} |"
+            echo "| FFmpeg install | ${{ steps.ffmpeg.outcome }} |"
             echo "| Python engineering tools install | ${{ steps.pip_core.outcome }} |"
             echo "| Import smoke test | ${{ steps.smoke.outcome }} |"
             echo "| Blender bpy Cycles render | ${{ steps.blender.outcome }} |"
