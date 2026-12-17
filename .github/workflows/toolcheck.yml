@@ -1,0 +1,194 @@
+name: toolcheck
+
+# Verifies the building-design toolchain on a real GitHub runner and writes reports/toolcheck.md.
+# Runs on manual dispatch, or when this file or triggers/toolcheck.txt changes (edit that file to re-run).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/toolcheck.yml"
+      - "triggers/toolcheck.txt"
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out private repo with the token
+        id: checkout_brain
+        uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Runner specs
+        run: |
+          mkdir -p logs reports
+          { nproc; free -g | sed -n 1,2p; df -h / | tail -1; python --version; ffmpeg -version | head -1; } 2>&1 | tee logs/runner.log
+
+      - name: Python engineering tools
+        id: pip_core
+        continue-on-error: true
+        run: |
+          pip install -r brain/requirements/core.txt 2>&1 | tail -n 15 | tee logs/pip_core.log
+
+      - name: Import smoke test
+        id: smoke
+        continue-on-error: true
+        run: |
+          python brain/scripts/smoke.py 2>&1 | tee logs/smoke.log
+
+      - name: Blender (bpy) Cycles render
+        id: blender
+        continue-on-error: true
+        run: |
+          pip install bpy 2>&1 | tail -n 3
+          cat > render.py <<'EOF'
+          import bpy, time
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          bpy.ops.mesh.primitive_cube_add(size=2, location=(0,0,1))
+          bpy.ops.mesh.primitive_plane_add(size=10)
+          bpy.ops.object.light_add(type='SUN', location=(3,-3,5))
+          bpy.ops.object.camera_add(location=(6,-6,4), rotation=(1.1,0,0.8))
+          s = bpy.context.scene
+          s.camera = bpy.context.object
+          s.render.engine = 'CYCLES'
+          s.cycles.device = 'CPU'
+          s.cycles.samples = 16
+          s.render.resolution_x = 480
+          s.render.resolution_y = 270
+          s.render.filepath = 'cube.png'
+          t = time.time()
+          bpy.ops.render.render(write_still=True)
+          print('bpy', bpy.app.version_string, 'Cycles render OK in', round(time.time() - t, 1), 's')
+          EOF
+          python render.py 2>&1 | grep -E "bpy |Error|Traceback" | tee logs/blender.log
+          test -s cube.png
+
+      - name: FDS fire simulation
+        id: fds
+        continue-on-error: true
+        run: |
+          bash brain/scripts/install_fds.sh "$HOME/fds" 2>&1 | tail -n 3
+          mkdir fdsrun && cd fdsrun
+          cat > room.fds <<'EOF'
+          &HEAD CHID='room', TITLE='Toolcheck room fire' /
+          &MESH IJK=20,20,15, XB=0,4,0,4,0,3 /
+          &TIME T_END=10 /
+          &REAC FUEL='PROPANE' /
+          &SURF ID='FIRE', HRRPUA=1000, COLOR='RED' /
+          &OBST XB=1.5,2.5,1.5,2.5,0,0.2, SURF_IDS='FIRE','INERT','INERT' /
+          &VENT MB='XMIN', SURF_ID='OPEN' /
+          &TAIL /
+          EOF
+          export LD_LIBRARY_PATH="$HOME/fds/bin/intelmpi/lib:$HOME/fds/bin/intelmpi/lib/release:${LD_LIBRARY_PATH:-}"
+          export PATH="$HOME/fds/bin/intelmpi/bin:$PATH" FI_PROVIDER=tcp I_MPI_FABRICS=shm OMP_NUM_THREADS=2
+          "$HOME/fds/bin/fds" room.fds 2>&1 | grep -E "STOP|rror" | tee ../logs/fds.log
+          grep -q "completed successfully" ../logs/fds.log
+
+      - name: EnergyPlus simulation
+        id: energyplus
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view -R NREL/EnergyPlus --json tagName --jq .tagName
+          assets=$(gh release view -R NREL/EnergyPlus --json assets --jq '.assets[].name')
+          name=$(echo "$assets" | grep -iE 'Linux.*Ubuntu(22|24)\.04.*x86_64\.tar\.gz$' | head -1 || true)
+          [ -n "$name" ] || name=$(echo "$assets" | grep -iE 'Linux.*x86_64\.tar\.gz$' | head -1)
+          echo "asset: $name"
+          mkdir -p ep/x
+          gh release download -R NREL/EnergyPlus --pattern "$name" --dir ep
+          tar -xzf "ep/$name" -C ep/x
+          exe=$(find ep/x -maxdepth 3 -name energyplus \( -type f -o -type l \) | head -1)
+          root=$(dirname "$exe")
+          echo "exe: $exe"
+          "$exe" --version
+          epw=$(ls "$root"/WeatherData/*.epw | head -1)
+          "$exe" -w "$epw" -d ep/out "$root/ExampleFiles/1ZoneUncontrolled.idf" > ep/run.log 2>&1 || true
+          cat ep/out/eplusout.end
+          grep -q "Successfully" ep/out/eplusout.end
+        # the log below is captured by the report step
+      - name: Save EnergyPlus log
+        if: always()
+        run: |
+          { echo "asset/run info:"; cat ep/out/eplusout.end 2>/dev/null || echo "no eplusout.end"; } > logs/energyplus.log
+
+      - name: System packages available (FreeCAD, OpenFOAM, Blender)
+        id: apt
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          apt-cache policy freecad openfoam blender 2>&1 | grep -E '^[a-z]|Candidate' | tee logs/apt.log
+
+      - name: Write report
+        if: always()
+        run: |
+          {
+            echo "# Toolcheck report - $(date -u '+%F %H:%M') UTC"
+            echo
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            echo "## Runner"
+            echo '```'
+            cat logs/runner.log 2>/dev/null
+            echo '```'
+            echo
+            echo "## Results"
+            echo "| Check | Outcome |"
+            echo "|---|---|"
+            echo "| Private repo read with PRIVATE_REPO_ACCESS | ${{ steps.checkout_brain.outcome }} |"
+            echo "| Python engineering tools install | ${{ steps.pip_core.outcome }} |"
+            echo "| Import smoke test | ${{ steps.smoke.outcome }} |"
+            echo "| Blender bpy Cycles render | ${{ steps.blender.outcome }} |"
+            echo "| FDS fire simulation | ${{ steps.fds.outcome }} |"
+            echo "| EnergyPlus simulation | ${{ steps.energyplus.outcome }} |"
+            echo "| apt package lookup | ${{ steps.apt.outcome }} |"
+            echo
+            echo "## Log tails"
+            for f in logs/*.log; do
+              echo "### $f"
+              echo '```'
+              tail -n 12 "$f"
+              echo '```'
+            done
+          } > reports/toolcheck.md
+          cat reports/toolcheck.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit report to this repo
+        if: always()
+        run: |
+          git config user.name "forge-bot"
+          git config user.email "forge-bot@users.noreply.github.com"
+          git add reports/toolcheck.md
+          git diff --staged --quiet || git commit -m "toolcheck report"
+          git pull --rebase origin main || true
+          git push
+
+      - name: Save report to private repo (tests write access)
+        id: private_push
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p brain/reports
+          cp reports/toolcheck.md "brain/reports/toolcheck-$(date -u +%F).md"
+          cd brain
+          git config user.name "forge-bot"
+          git config user.email "forge-bot@users.noreply.github.com"
+          git add reports
+          git diff --staged --quiet || git commit -m "toolcheck report $(date -u +%F)"
+          git pull --rebase origin main || true
+          git push
