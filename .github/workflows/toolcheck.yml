@@ -84,13 +84,13 @@ jobs:
           s.cycles.samples = 16
           s.render.resolution_x = 480
           s.render.resolution_y = 270
-          s.render.filepath = 'cube.png'
+          s.render.filepath = '/tmp/cube.png'
           t = time.time()
           bpy.ops.render.render(write_still=True)
           print('bpy', bpy.app.version_string, 'Cycles render OK in', round(time.time() - t, 1), 's')
           EOF
           python render.py 2>&1 | grep -E "bpy |Error|Traceback" | tee logs/blender.log
-          test -s cube.png
+          test -s /tmp/cube.png
 
       - name: FDS fire simulation
         id: fds
