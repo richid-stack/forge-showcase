@@ -1,6 +1,6 @@
-# Toolcheck report - 2026-12-17 10:45 UTC
+# Toolcheck report - 2026-12-17 10:48 UTC
 
-Run: https://github.com/richid-stack/forge-showcase/actions/runs/50034185475
+Run: https://github.com/richid-stack/forge-showcase/actions/runs/50034761193
 
 ## Runner
 ```
@@ -18,7 +18,7 @@ Python 3.12.16
 | FFmpeg install | success |
 | Python engineering tools install | success |
 | Import smoke test | success |
-| Blender bpy Cycles render | failure |
+| Blender bpy Cycles render | success |
 | FDS fire simulation | success |
 | EnergyPlus simulation | success |
 | apt package lookup | success |
@@ -35,14 +35,12 @@ blender:
 ```
 ### logs/blender.log
 ```
-Error: Render error (No such file or directory) cannot save: 'cube.png'
-Traceback (most recent call last):
-RuntimeError: Error: Render error (No such file or directory) cannot save: 'cube.png'
+bpy 5.0.1 Cycles render OK in 2.3 s
 ```
 ### logs/energyplus.log
 ```
 asset/run info:
-EnergyPlus Completed Successfully-- 3 Warning; 0 Severe Errors; Elapsed Time=00hr 00min  0.81sec
+EnergyPlus Completed Successfully-- 3 Warning; 0 Severe Errors; Elapsed Time=00hr 00min  0.72sec
 ```
 ### logs/fds.log
 ```
@@ -57,7 +55,7 @@ ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers
 Building wheels for collected packages: odfpy
   Building wheel for odfpy (pyproject.toml): started
   Building wheel for odfpy (pyproject.toml): finished with status 'done'
-  Created wheel for odfpy: filename=odfpy-1.4.1-py2.py3-none-any.whl size=160717 sha256=43441abf1c42e85c35b4f776ffaa068b1ea27bb1d73cfb3fd8495bfaef07a97b
+  Created wheel for odfpy: filename=odfpy-1.4.1-py2.py3-none-any.whl size=160717 sha256=5de6b62332701270f8784608b8d60e0290ac97e4e9ee8d8aea01ffe1058a78fc
   Stored in directory: /home/runner/.cache/pip/wheels/36/5d/63/8243a7ee78fff0f944d638fd0e66d7278888f5e2285d7346b6
 Successfully built odfpy
 Installing collected packages: trianglesolver, svgelements, pytz, pure-eval, ptyprocess, mpmath, lib3mf, ladybug-geometry, honeybee-standards, flatbuffers, bottle, xsdata, wrapt, webcolors, wcwidth, urllib3, tzdata, typing-extensions, traitlets, tqdm, sympy, svgwrite, smmap, six, shiboken6, shellingham, setuptools, scooby, pyyaml, pystache, pyparsing, pygments, psutil, protobuf, platformdirs, pillow, pexpect, pathvalidate, parso, packaging, orderly-set, openstudio, numpy, networkx, narwhals, mypy-extensions, mdurl, markupsafe, llvmlite, lark, ladybug-geometry-polyskel, kiwisolver, itsdangerous, isodate, idna, hf-xet, h11, geojson, genson, fsspec, fonttools, filelock, executing, elementpath, docstring-parser, defusedxml, cycler, colorcet, colorama, click, charset_normalizer, certifi, cadquery-ocp-proxy, blinker, av, attrs, asttokens, anytree, annotated-types, annotated-doc, xmlschema, werkzeug, vcs-versioning, typing-inspection, typing_inspect, typeguard, trimesh, stack_data, shapely, scipy, requests, pyvista-validation, python-dateutil, PySide6_Essentials, pyradiance, pydantic-core, prompt_toolkit, prettytable, plotly, onnxruntime, odfpy, ocpsvg, numba, matplotlib-inline, marshmallow, markdown-it-py, ladybug-core, jinja2, jedi, ipython-pygments-lexers, httpcore, gitdb, ezdxf, deprecated, deepdiff, cytriangle, ctranslate2, contourpy, cadquery-ocp-novtk, anyio, svgpathtools, setuptools-scm, rich, PySide6_Pdf, PySide6_Addons, pyroomacoustics, pydantic, pooch, piper-tts, pandas, ocp_gordon, matplotlib, ipython, ifcopenshell, httpx, GitPython, flask, dataclasses-json, wntr, vtk, typer, rich-rst, PySide6_WebEngine, PyNiteFEA, pygltflib, pydantic-openapi-helper, pandera, meshio, ifcpatch, ifcclash, bcf-client, amoeba_build, threejs-materials, pyside6, pandapower, ifctester, huggingface-hub, honeybee-schema, cyclopts, tokenizers, pyvista, jupedsim, honeybee-core, bd_materials, honeybee-energy, faster-whisper, build123d, xara, openbim, xcsi, xcae, veux, xsection, shps, opensees
