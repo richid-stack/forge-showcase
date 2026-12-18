@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install tools (two venvs: engineering stack, Blender)
+      - name: "Install tools (two venvs, engineering stack and Blender)"
         run: |
           python -m venv $RUNNER_TEMP/main
           $RUNNER_TEMP/main/bin/pip install -q ifcopenshell ifctester shapely trimesh numpy playwright
