@@ -83,6 +83,18 @@ jobs:
           $P $B/energy_run.py $O/energy_inputs.json $O/weather.epw "$EPEXE" $O/energy 2>&1 | tee $O/energy_stdout.txt
           for v in baseline design; do tail -n 25 $O/energy/$v/eplusout.err; done | head -80 || true
 
+      - name: Keep the design-case hourly output for debugging
+        if: always()
+        run: gzip -k -f out/energy/design/eplusout.csv || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-hourly
+          path: |
+            out/energy/design/eplusout.csv.gz
+            out/energy/design/eplusout.err
+          retention-days: 3
+
       - name: Energy report
         run: |
           P=$RUNNER_TEMP/main/bin/python; B=brain/building01; O=$PWD/out
