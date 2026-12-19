@@ -69,6 +69,9 @@ jobs:
           $P $B/schedules.py $O/meridian_block_v3.ifc $O > /dev/null
           $P $B/envelope.py $O/envelope.json
           $P $B/energy_inputs.py $O/meridian_block_v3.ifc $O/energy_inputs.json
+          LEGACY_FACADE=1 $P $B/build_ifc.py $O/legacy.ifc > /dev/null
+          $P $B/energy_inputs.py $O/legacy.ifc $O/energy_inputs_asdrawn.json
+          rm -f $O/legacy.ifc
 
       - name: Weather file (Chicago O'Hare TMY3 from the EnergyPlus install)
         run: |
@@ -123,7 +126,7 @@ jobs:
           gh release delete $TAG --yes --cleanup-tag 2>/dev/null || true
           cd out
           mkdir -p rel
-          cp meridian_block_v3.ifc envelope.json energy_inputs.json validation.json schedules.md clash_summary.json RELEASE.md energy_stdout.txt rel/
+          cp meridian_block_v3.ifc envelope.json energy_inputs.json energy_inputs_asdrawn.json hvac_loads_for_phase4.json validation.json schedules.md clash_summary.json RELEASE.md energy_stdout.txt rel/
           cp energy/results_all.json rel/ 2>/dev/null || true
           cp energy/baseline/eplustbl.htm rel/summary_tables_baseline.htm 2>/dev/null || true
           cp energy/design/eplustbl.htm rel/summary_tables_design.htm 2>/dev/null || true
