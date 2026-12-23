@@ -1,0 +1,96 @@
+name: video-frames
+
+# Photographic still frames of Building 01 with CC0 materials, skies and models from Poly Haven.
+# Runs when triggers/video-frames.txt changes (line 1: shots, line 2: samples) or on manual dispatch.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/video-frames.yml"
+      - "triggers/video-frames.txt"
+
+permissions:
+  contents: write
+
+env:
+  TAG: building01-video-frames
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shots: ${{ steps.p.outputs.shots }}
+      samples: ${{ steps.p.outputs.samples }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          echo "shots=$(sed -n 1p triggers/video-frames.txt | jq -Rc 'split(",")')" >> $GITHUB_OUTPUT
+          echo "samples=$(sed -n 2p triggers/video-frames.txt)" >> $GITHUB_OUTPUT
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shot: ${{ fromJSON(needs.plan.outputs.shots) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out private repo with the token
+        uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Blender module and tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy ifcopenshell numpy pillow
+
+      - name: Model and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p in out
+          gh release download building01-phase6 -p meridian_block_v6.ifc -D in
+          python brain/building01/video/geom_cache.py in/meridian_block_v6.ifc in/geom.npz
+          python brain/building01/video/fetch_assets.py assets
+
+      - name: Render
+        env:
+          SAMPLES: ${{ needs.plan.outputs.samples }}
+        run: |
+          python brain/building01/video/realism.py in/geom.npz assets out ${{ matrix.shot }}
+          cp assets/SOURCE.json out/SOURCE.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frame-${{ matrix.shot }}
+          path: out/
+
+  publish:
+    needs: render
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frame-*
+          path: out
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $TAG >/dev/null 2>&1 || gh release create $TAG --prerelease --title "Building 01 - video style frames" --notes "Test frames for the video. Educational preliminary design; neighbouring buildings and street are invented. Materials, skies and models: CC0, Powered by Poly Haven (https://polyhaven.com)."
+          gh release upload $TAG out/*.png out/SOURCE.json --clobber
