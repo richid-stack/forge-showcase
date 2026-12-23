@@ -1,0 +1,110 @@
+name: building01-phase7
+
+# Phase 7 of Building 01 "Meridian Block": quantities, cost and carbon. Every material is measured from the Phase 6
+# model, priced and given a carbon value; the energy model is rerun with the designed apartment lighting; savings
+# options are tested; an editable spreadsheet is produced.
+# Runs on manual dispatch, or when this file or triggers/building01-phase7.txt changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/building01-phase7.yml"
+      - "triggers/building01-phase7.txt"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: building01-phase7
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out private repo with the token
+        uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install tools
+        run: |
+          python -m venv $RUNNER_TEMP/main
+          $RUNNER_TEMP/main/bin/pip install -q ifcopenshell numpy matplotlib openpyxl honeybee-core honeybee-energy honeybee-energy-standards ladybug-core
+          sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-calc > /dev/null
+
+      - name: Install the latest EnergyPlus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view -R NREL/EnergyPlus --json tagName --jq .tagName
+          assets=$(gh release view -R NREL/EnergyPlus --json assets --jq '.assets[].name')
+          name=$(echo "$assets" | grep -iE 'Linux.*Ubuntu24\.04.*x86_64\.tar\.gz$' | head -1 || true)
+          [ -n "$name" ] || name=$(echo "$assets" | grep -iE 'Linux.*x86_64\.tar\.gz$' | head -1)
+          echo "asset: $name"
+          mkdir -p ep/x
+          gh release download -R NREL/EnergyPlus --pattern "$name" --dir ep
+          tar -xzf "ep/$name" -C ep/x
+          exe=$(find ep/x -maxdepth 3 -name energyplus \( -type f -o -type l \) | head -1)
+          echo "EPEXE=$(realpath $exe)" >> $GITHUB_ENV
+          echo "EPROOT=$(realpath $(dirname $exe))" >> $GITHUB_ENV
+
+      - name: Model from Phase 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p in out
+          gh release download building01-phase6 -p meridian_block_v6.ifc -D in
+
+      - name: Energy rerun with the designed apartment lighting
+        run: |
+          P=$RUNNER_TEMP/main/bin/python; B=brain/building01; O=$PWD/out
+          cp "$EPROOT/WeatherData/USA_IL_Chicago-OHare.Intl.AP.725300_TMY3.epw" $O/weather.epw
+          cp "$EPROOT/WeatherData/USA_IL_Chicago-OHare.Intl.AP.725300_TMY3.ddy" $O/weather.ddy
+          export DDY=$O/weather.ddy
+          $P $B/energy_inputs.py in/meridian_block_v6.ifc $O/energy_inputs.json
+          $P $B/energy_run.py $O/energy_inputs.json $O/weather.epw "$EPEXE" $O/energy design apt_lpd_library 2>&1 | tee $O/energy_stdout.txt
+          cp $O/energy/results_all.json $O/energy_results.json
+
+      - name: Quantities, cost, carbon, report
+        run: |
+          P=$RUNNER_TEMP/main/bin/python; B=brain/building01; O=$PWD/out
+          $P $B/quantities.py in/meridian_block_v6.ifc $O
+          $P $B/cost_carbon.py $O $O/energy_results.json | tee $O/summary.txt
+          $P $B/phase7_report.py $O
+          # store computed values in the spreadsheet so it opens with numbers in any viewer
+          soffice --headless --calc --convert-to xlsx --outdir $O/calc $O/meridian_block_bill_of_quantities.xlsx > /dev/null
+          $P -c "from openpyxl import load_workbook as L; ws=L('$O/calc/meridian_block_bill_of_quantities.xlsx',data_only=True)['Summary']; v={r[0]:r[1] for r in ws.iter_rows(values_only=True) if r[0]}; import json; c=json.load(open('$O/cost_carbon.json')); assert abs(v['Total']-c['cost']['total'])<1, v['Total']; assert abs(v['Upfront carbon, A1-A5']-c['embodied']['total_t'])<0.1; print('spreadsheet matches the calculation')"
+          mv $O/calc/meridian_block_bill_of_quantities.xlsx $O/
+
+      - name: Keep small outputs in the private repo
+        run: |
+          D=brain/building01/outputs_phase7; mkdir -p $D
+          cp out/boq.json out/cost_carbon.json out/cost_carbon_report.md out/energy_results.json out/summary.txt $D/
+          cd brain && git config user.name "forge-bot" && git config user.email "forge-bot@users.noreply.github.com"
+          git add building01 && (git diff --cached --quiet || git commit -m "building01: phase 7 outputs from runner") && git pull -q --rebase origin main && git push -q origin HEAD:main || true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "# Building 01 - Meridian Block - Phase 7: quantities, cost and carbon"
+            echo; echo "Educational preliminary design generated by the forge pipeline. Not for construction."
+            echo; grep -v '^!\[' out/cost_carbon_report.md
+          } > out/RELEASE.md
+          gh release delete $TAG --yes --cleanup-tag 2>/dev/null || true
+          cd out
+          mkdir -p rel
+          cp RELEASE.md cost_carbon_report.md cost_carbon.json boq.json energy_results.json meridian_block_bill_of_quantities.xlsx *.png rel/
+          gh release create $TAG --prerelease --title "Building 01 - Meridian Block - Phase 7 - Quantities, cost and carbon" --notes-file RELEASE.md rel/*
