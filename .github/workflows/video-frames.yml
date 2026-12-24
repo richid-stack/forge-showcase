@@ -92,5 +92,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view $TAG >/dev/null 2>&1 || gh release create $TAG --prerelease --title "Building 01 - video style frames" --notes "Test frames for the video. Educational preliminary design; neighbouring buildings and street are invented. Materials, skies and models: CC0, Powered by Poly Haven (https://polyhaven.com)."
+          gh release view $TAG >/dev/null 2>&1 || gh release create $TAG --prerelease --title "Building 01 - video style frames" --notes "Test frames for the video. Educational preliminary design; neighbouring buildings, street, people, cars and office desks are illustrative. Materials, skies and street models: CC0, Powered by Poly Haven (https://polyhaven.com). People: Microsoft Rocketbox (MIT). Car: CarConcept by Eric Chadwick, (c) 2024 Darmstadt Graphics Group GmbH, CC BY 4.0, trade marks removed, recoloured."
+          gh release edit $TAG --notes "Still frames for the video. Educational preliminary design; neighbouring buildings, street, people, cars and office desks are illustrative. Materials, skies and street models: CC0, Powered by Poly Haven (https://polyhaven.com). People: Microsoft Rocketbox (MIT). Car: CarConcept by Eric Chadwick, (c) 2024 Darmstadt Graphics Group GmbH, CC BY 4.0, trade marks removed, recoloured."
           gh release upload $TAG out/*.png out/SOURCE.json --clobber
