@@ -61,8 +61,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p in out
-          gh release download building01-phase6 -p meridian_block_v6.ifc -D in
-          python brain/building01/video/geom_cache.py in/meridian_block_v6.ifc in/geom.npz
+          gh release download building01-drawings -p meridian_block_v7.ifc -D in
+          python brain/building01/video/geom_cache.py in/meridian_block_v7.ifc in/geom.npz
           python brain/building01/video/fetch_assets.py assets
 
       - name: Render

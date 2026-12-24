@@ -1,0 +1,85 @@
+name: building01-drawings
+
+# Rebuilds the Building 01 model, checks it (clashes, facade, IDS) and draws the architectural set from it:
+# plans, roof plan, elevations, sections and schedules on A1 sheets. Publishes a pre-release with the PDF and the model.
+# Runs when triggers/building01-drawings.txt changes or on manual dispatch.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/building01-drawings.yml"
+      - "triggers/building01-drawings.txt"
+
+permissions:
+  contents: write
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TAG: building01-drawings
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out private repo with the token
+        uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install tools and fonts
+        run: |
+          pip install -q ifcopenshell ifctester ifcclash shapely trimesh numpy matplotlib six pandapower wntr pillow
+          mkdir -p $RUNNER_TEMP/fonts
+          for w in Regular Medium SemiBold Bold; do
+            curl -fsSL -o $RUNNER_TEMP/fonts/FiraSans-$w.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-$w.ttf
+          done
+
+      - name: Build the model and check it
+        run: |
+          set -euo pipefail
+          O=$PWD/out; mkdir -p $O
+          cd brain/building01
+          export FIRE_ARCH=1 MEP_JSON=$PWD/outputs_phase4/mep_design.json
+          PWR_JSON=$PWD/outputs_phase5/power_design.json FIRE_JSON=$O/none.json python build_ifc.py $O/m.ifc > /dev/null
+          python fire_design.py $O/m.ifc $O > /dev/null
+          FIRE_JSON=$O/fire_design.json python power_design.py $MEP_JSON mep_inputs/zones.json outputs_phase3/results_all.json $O > /dev/null 2>&1
+          PWR_JSON=$O/power_design.json FIRE_JSON=$O/fire_design.json python build_ifc.py $O/meridian_block_v7.ifc > $O/model_summary.json
+          python clash.py $O/meridian_block_v7.ifc $O
+          python validate.py $O/meridian_block_v7.ifc $O
+          python check_envelope.py $O/meridian_block_v7.ifc $O/envelope_check.json
+          rm $O/m.ifc
+
+      - name: Draw the set
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FONT_DIR: ${{ runner.temp }}/fonts
+        run: |
+          mkdir -p cover
+          gh release download building01-video-frames -p day_hero.png -D cover || true
+          COVER=cover/day_hero.png; [ -f $COVER ] || COVER=-
+          python brain/building01/drawings.py out/meridian_block_v7.ifc out/sheets $COVER
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          {
+            echo "# Meridian Block - architectural drawing set"
+            echo
+            echo "Plans for every level, roof plan, four elevations, two sections and door and window schedules. A1 sheets, 1:100 when printed at 100 %."
+            echo "Drawn from the coordinated model (meridian_block_v7.ifc), which passes the clash, facade and IDS checks in this release."
+            echo
+            echo "Educational preliminary design. Not checked or stamped by a licensed architect or engineer. NOT FOR CONSTRUCTION."
+          } > RELEASE.md
+          gh release delete $TAG --yes --cleanup-tag 2>/dev/null || true
+          mv "out/sheets/Meridian Block drawings.pdf" out/Meridian_Block_drawings.pdf
+          gh release create $TAG --prerelease --title "Building 01 - Meridian Block - Architectural drawings" --notes-file RELEASE.md \
+            out/Meridian_Block_drawings.pdf out/meridian_block_v7.ifc out/clash_summary.json out/validation.json out/envelope_check.json out/sheets/*.png
