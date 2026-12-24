@@ -64,7 +64,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p in out
-          gh release download building01-phase6 -p meridian_block_v6.ifc -D in
+          gh release download building01-drawings -p meridian_block_v7.ifc -D in
 
       - name: Energy rerun with the designed apartment lighting
         run: |
@@ -72,14 +72,14 @@ jobs:
           cp "$EPROOT/WeatherData/USA_IL_Chicago-OHare.Intl.AP.725300_TMY3.epw" $O/weather.epw
           cp "$EPROOT/WeatherData/USA_IL_Chicago-OHare.Intl.AP.725300_TMY3.ddy" $O/weather.ddy
           export DDY=$O/weather.ddy
-          $P $B/energy_inputs.py in/meridian_block_v6.ifc $O/energy_inputs.json
+          $P $B/energy_inputs.py in/meridian_block_v7.ifc $O/energy_inputs.json
           $P $B/energy_run.py $O/energy_inputs.json $O/weather.epw "$EPEXE" $O/energy design apt_lpd_library 2>&1 | tee $O/energy_stdout.txt
           cp $O/energy/results_all.json $O/energy_results.json
 
       - name: Quantities, cost, carbon, report
         run: |
           P=$RUNNER_TEMP/main/bin/python; B=brain/building01; O=$PWD/out
-          $P $B/quantities.py in/meridian_block_v6.ifc $O
+          $P $B/quantities.py in/meridian_block_v7.ifc $O
           $P $B/cost_carbon.py $O $O/energy_results.json | tee $O/summary.txt
           $P $B/phase7_report.py $O
           # store computed values in the spreadsheet so it opens with numbers in any viewer
