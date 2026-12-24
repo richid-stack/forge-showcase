@@ -1,6 +1,6 @@
 {"fps": 30, "shots": [
  {"name": "day_hero", "look": "day_hero", "seconds": 6.5, "caption": ["8 storeys and a basement", "9,720 m² gross floor area, designed for a Chicago-type climate"],
-  "from": {"loc": [-40, -53, 4.2], "aim": [17, 13]}, "to": {"loc": [-30, -40, 4.2], "aim": [17, 13]}},
+  "from": {"loc": [-43, -57, 4.2], "aim": [17, 13]}, "to": {"loc": [-33.5, -44.5, 4.2], "aim": [17, 13]}},
  {"name": "day_detail", "look": "day_detail", "seconds": 5.5, "caption": ["Offices below, homes above", "Glass curtain wall on levels 1 to 5, brick on levels 6 to 8"],
   "from": {"loc": [-17, -26, 6.0], "aim": [6, 0]}, "to": {"loc": [-8, -28, 7.0], "aim": [14, 0]}},
  {"name": "dusk_street", "look": "dusk_street", "seconds": 6.5, "caption": ["Open at street level", "Retail, cafe and lobby on the ground floor"],
