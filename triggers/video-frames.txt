@@ -1,4 +1,4 @@
-day_hero,dusk_hero,dusk_street,day_detail
+dusk_street,day_detail,dusk_hero
 160
 
-# 2026-12-24T00:37:24Z people and cars
+# 2026-12-24T05:10:25Z reframed street, brighter
