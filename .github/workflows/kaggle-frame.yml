@@ -1,0 +1,82 @@
+name: kaggle-frame
+
+# Renders one frame of Building 01 on a free Kaggle GPU and records how long it took.
+# Runs when triggers/kaggle-frame.txt changes (line 1: shot, line 2: sample counts).
+# The renderer comes from the private repo and goes only into a PRIVATE Kaggle notebook.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/kaggle-frame.yml"
+      - "triggers/kaggle-frame.txt"
+
+concurrency:
+  group: kaggle-frame
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  TAG: building01-kaggle-test
+
+jobs:
+  gpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Kaggle CLI and job
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          [ -n "$KAGGLE_API_TOKEN" ] || { echo "KAGGLE_API_TOKEN secret is empty or missing"; exit 1; }
+          pip install -q kaggle six
+          python brain/building01/video/kaggle_pack.py kernel "$(sed -n 1p triggers/kaggle-frame.txt)" "$(sed -n 2p triggers/kaggle-frame.txt)" \
+            "https://github.com/${{ github.repository }}/releases/download/building01-drawings/meridian_block_v7.ifc"
+      - name: Trial run on the runner (tiny, CPU)
+        run: |
+          sudo mkdir -p /kaggle/working && sudo chown -R "$USER" /kaggle
+          sudo apt-get update -qq
+          KAGGLE_DRY_RUN=1 timeout 1800 python3 kernel/script.py
+      - name: Render on Kaggle
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          user=$(kaggle config view 2>/dev/null | sed -n 's/^- username: //p' | head -1)
+          if [ -z "$user" ] || [ "$user" = "None" ]; then
+            user=$(kaggle kernels list -m --csv 2>/dev/null | sed -n '2s|/.*||p')
+          fi
+          [ -n "$user" ] && [ "$user" != "None" ] || { echo "Could not read the Kaggle username from the token"; exit 1; }
+          sed -i "s/KAGGLE_USER/$user/" kernel/kernel-metadata.json
+          slug="$user/meridian-frame-test"
+          kaggle kernels push -p kernel --accelerator NvidiaTeslaT4 -t 2700
+          deadline=$(( $(date +%s) + 100 * 60 )); sleep 30
+          while true; do
+            out=$(kaggle kernels status "$slug" 2>&1 || true); echo "$(date -u +%T) $out"
+            case "$out" in
+              *COMPLETE*) ok=1; break;;
+              *ERROR*|*CANCEL*) ok=0; break;;
+            esac
+            [ "$(date +%s)" -ge "$deadline" ] && { echo "Timed out waiting; the run may still finish on Kaggle"; exit 1; }
+            sleep 30
+          done
+          mkdir -p res && kaggle kernels output "$slug" -p res || true
+          cat res/*.log 2>/dev/null | tail -c 3000
+          [ "$ok" = 1 ]
+      - name: Publish picture and timing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $TAG >/dev/null 2>&1 || gh release create $TAG --prerelease --title "Building 01 - GPU test frame" \
+            --notes "One frame rendered on a Kaggle GPU to measure speed. Educational preliminary design. Materials, skies and street models: CC0, Powered by Poly Haven. People: Microsoft Rocketbox (MIT). Car: CarConcept by Eric Chadwick, (c) 2024 Darmstadt Graphics Group GmbH, CC BY 4.0, trade marks removed, recoloured."
+          gh release upload $TAG res/*.png res/timing.json --clobber
+          cat res/timing.json
