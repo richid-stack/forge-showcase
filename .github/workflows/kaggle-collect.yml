@@ -60,8 +60,8 @@ jobs:
               cat frames/video.json
               gh release download building01-drawings -p A-201.png --clobber
               # captions come from the repository, so they can be reworded after the render
-              python video/assemble.py frames video/storyboard.json A-201.png meridian-block.mp4
-              gh release upload $tag meridian-block.mp4 frames/video.json --clobber
+              python video/assemble.py frames video/storyboard.json A-201.png meridian-block-gpu.mp4
+              gh release upload $tag meridian-block-gpu.mp4 frames/video.json --clobber
             fi
             echo "ok=$ok $(date -u +%FT%T)" > done.txt && gh release upload $tag done.txt --clobber
           done

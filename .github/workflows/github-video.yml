@@ -1,0 +1,190 @@
+name: github-video
+
+# The moving shots, rendered on GitHub runners: the frames are shared out over many short jobs,
+# then put together into the film. Runs when triggers/github-video.txt changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/github-video.txt"
+
+concurrency:
+  group: github-video
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  TAG: building01-video
+  GH_TOKEN: ${{ github.token }}
+  LEVEL: "1"            # one quality for every machine: 96 samples, noise threshold 0.02
+  BUDGET_S: "19000"     # each job stops cleanly before GitHub's six-hour limit
+  PYTHONHASHSEED: "0"
+
+jobs:
+  inputs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Model and assets, fetched once for everyone
+        run: |
+          pip install -q ifcopenshell numpy pillow
+          mkdir -p /tmp/mb
+          gh release download building01-drawings -p meridian_block_v7.ifc -D /tmp/mb
+          python brain/building01/video/geom_cache.py /tmp/mb/meridian_block_v7.ifc /tmp/mb/geom.npz
+          python brain/building01/video/fetch_assets.py /tmp/mb/assets
+          tar --exclude=.git -cf inputs.tar -C /tmp mb/geom.npz mb/assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inputs
+          path: inputs.tar
+          retention-days: 2
+
+  # one full-size frame straight away, to see the quality and the real time per frame
+  probe:
+    needs: inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - {name: probe, scene: day, part: "0/360"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy==5.3.1 numpy pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: inputs
+      - name: Render
+        env:
+          SCENE: ${{ matrix.scene }}
+          PART: ${{ matrix.part }}
+        run: |
+          tar -xf inputs.tar -C /tmp && rm inputs.tar
+          python brain/building01/video/animate.py /tmp/mb/geom.npz /tmp/mb/assets out video/storyboard.json
+          rm -f out/video.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: part-${{ matrix.name }}
+          path: out/
+          retention-days: 5
+          compression-level: 0
+
+  render:
+    needs: inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 17
+      matrix:
+        include:
+          - {name: day-00, scene: day, part: "0/16"}
+          - {name: day-01, scene: day, part: "1/16"}
+          - {name: day-02, scene: day, part: "2/16"}
+          - {name: day-03, scene: day, part: "3/16"}
+          - {name: day-04, scene: day, part: "4/16"}
+          - {name: day-05, scene: day, part: "5/16"}
+          - {name: day-06, scene: day, part: "6/16"}
+          - {name: day-07, scene: day, part: "7/16"}
+          - {name: day-08, scene: day, part: "8/16"}
+          - {name: day-09, scene: day, part: "9/16"}
+          - {name: day-10, scene: day, part: "10/16"}
+          - {name: day-11, scene: day, part: "11/16"}
+          - {name: day-12, scene: day, part: "12/16"}
+          - {name: day-13, scene: day, part: "13/16"}
+          - {name: day-14, scene: day, part: "14/16"}
+          - {name: day-15, scene: day, part: "15/16"}
+          - {name: dusk-00, scene: dusk, part: "0/18"}
+          - {name: dusk-01, scene: dusk, part: "1/18"}
+          - {name: dusk-02, scene: dusk, part: "2/18"}
+          - {name: dusk-03, scene: dusk, part: "3/18"}
+          - {name: dusk-04, scene: dusk, part: "4/18"}
+          - {name: dusk-05, scene: dusk, part: "5/18"}
+          - {name: dusk-06, scene: dusk, part: "6/18"}
+          - {name: dusk-07, scene: dusk, part: "7/18"}
+          - {name: dusk-08, scene: dusk, part: "8/18"}
+          - {name: dusk-09, scene: dusk, part: "9/18"}
+          - {name: dusk-10, scene: dusk, part: "10/18"}
+          - {name: dusk-11, scene: dusk, part: "11/18"}
+          - {name: dusk-12, scene: dusk, part: "12/18"}
+          - {name: dusk-13, scene: dusk, part: "13/18"}
+          - {name: dusk-14, scene: dusk, part: "14/18"}
+          - {name: dusk-15, scene: dusk, part: "15/18"}
+          - {name: dusk-16, scene: dusk, part: "16/18"}
+          - {name: dusk-17, scene: dusk, part: "17/18"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy==5.3.1 numpy pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: inputs
+      - name: Render
+        env:
+          SCENE: ${{ matrix.scene }}
+          PART: ${{ matrix.part }}
+        run: |
+          tar -xf inputs.tar -C /tmp && rm inputs.tar
+          python brain/building01/video/animate.py /tmp/mb/geom.npz /tmp/mb/assets out video/storyboard.json
+          rm -f out/video.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: part-${{ matrix.name }}
+          path: out/
+          retention-days: 5
+          compression-level: 0
+
+  film:
+    needs: [probe, render]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: frames
+          merge-multiple: true
+      - name: Put the film together and publish it
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-inter > /dev/null
+          pip install -q pillow
+          echo "frames: $(find frames -name '*.jpg' | wc -l) of 750"
+          gh release download building01-drawings -p A-201.png --clobber
+          python video/assemble.py frames video/storyboard.json A-201.png meridian-block.mp4
+          (cd frames && zip -q -0 -r ../frames-github.zip .)
+          gh release upload $TAG meridian-block.mp4 frames-github.zip --clobber
