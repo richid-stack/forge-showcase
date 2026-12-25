@@ -55,7 +55,7 @@ jobs:
               [ -f "$f" ] && gh release upload $tag "$f" --clobber
             done
             if [ -f res/frames.zip ]; then
-              sudo apt-get update -qq && sudo apt-get install -y -qq fonts-inter > /dev/null
+              sudo apt-get update -qq && sudo apt-get install -y -qq fonts-inter ffmpeg > /dev/null
               mkdir -p frames && unzip -q -o res/frames.zip -d frames
               cat frames/video.json
               gh release download building01-drawings -p A-201.png --clobber

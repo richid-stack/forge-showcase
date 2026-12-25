@@ -1,0 +1,36 @@
+name: film-from-run
+
+# Puts the film together again from the frames of an earlier github-video run, without rendering anything.
+# Line 1 of triggers/film-from-run.txt is the run number.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/film-from-run.txt"
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  TAG: building01-video
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the film together and publish it
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-inter ffmpeg > /dev/null
+          pip install -q pillow
+          gh run download "$(sed -n 1p triggers/film-from-run.txt)" -p 'part-*' -D parts
+          mkdir -p frames && for d in parts/part-*; do cp -r "$d"/. frames/; done
+          echo "frames: $(find frames -name '*.jpg' | wc -l) of 750"
+          gh release download building01-drawings -p A-201.png --clobber
+          python video/assemble.py frames video/storyboard.json A-201.png meridian-block.mp4
+          (cd frames && zip -q -0 -r ../frames-github.zip .)
+          gh release upload $TAG meridian-block.mp4 frames-github.zip --clobber
