@@ -1,0 +1,24 @@
+name: first-frame
+
+# Copies the first full-size frame of a github-video run to the release, so it can be looked at early.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/first-frame.yml"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download 51786333052 -n part-probe -D probe
+          cp "$(find probe -name '*.jpg' | head -1)" first-frame.jpg
+          gh release upload building01-video first-frame.jpg --clobber
