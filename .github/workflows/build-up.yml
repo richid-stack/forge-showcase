@@ -1,0 +1,123 @@
+name: build-up
+
+# The build-up film (plan to finished building): frames rendered on many runners, saved to the release.
+# Runs when triggers/build-up.txt changes. Frames are put together with sound outside this workflow.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/build-up.txt"
+
+concurrency:
+  group: build-up
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: building01-video
+  GH_TOKEN: ${{ github.token }}
+  BUDGET_S: "20000"
+  PYTHONHASHSEED: "0"
+
+jobs:
+  inputs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Geometry from the model
+        run: |
+          pip install -q ifcopenshell numpy
+          mkdir -p /tmp/mb
+          gh release download building01-drawings -R ${{ github.repository }} -p meridian_block_v7.ifc -D /tmp/mb
+          python brain/building01/video/geom_cache.py /tmp/mb/meridian_block_v7.ifc /tmp/mb/geom.npz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geom
+          path: /tmp/mb/geom.npz
+          retention-days: 2
+
+  render:
+    needs: inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 19
+      matrix:
+        part:
+          - "0/20"
+          - "1/20"
+          - "2/20"
+          - "3/20"
+          - "4/20"
+          - "5/20"
+          - "6/20"
+          - "7/20"
+          - "8/20"
+          - "9/20"
+          - "10/20"
+          - "11/20"
+          - "12/20"
+          - "13/20"
+          - "14/20"
+          - "15/20"
+          - "16/20"
+          - "17/20"
+          - "18/20"
+          - "19/20"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy==5.3.1 numpy pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: geom
+      - name: Render
+        env:
+          PART: ${{ matrix.part }}
+        run: python brain/building01/video/buildup.py geom.npz brain/building01/video/clash_points.json out | grep -v "^Fra\|^Saved\|Time:"
+      - name: Name for this share
+        id: name
+        if: always()
+        run: echo "n=$(echo '${{ matrix.part }}' | cut -d/ -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frames-${{ steps.name.outputs.n }}
+          path: out/
+          retention-days: 5
+          compression-level: 0
+
+  publish:
+    needs: render
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: frames
+          merge-multiple: true
+      - name: Save the frames to the release
+        run: |
+          echo "frames: $(find frames -name '*.jpg' | wc -l) of 2310"
+          (cd frames && zip -q -0 -r ../buildup-frames.zip .)
+          gh release upload $TAG buildup-frames.zip -R ${{ github.repository }} --clobber
