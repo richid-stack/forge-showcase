@@ -1,0 +1,60 @@
+name: interior
+
+# Photographs of the furnished apartment inside the building, one runner per view, saved to the release.
+# Runs when triggers/interior.txt changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/interior.txt"
+
+concurrency:
+  group: interior
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: building01-interior
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release view $TAG -R ${{ github.repository }} >/dev/null 2>&1 || gh release create $TAG -R ${{ github.repository }} --title "Building 01 interior" --notes "Pictures of the furnished level 8 corner apartment. Furniture and finishes are set dressing (CC0 assets from Poly Haven and ambientCG), and the surroundings are invented."
+
+  render:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        view: [living, kitchen, window, bedroom, bathroom]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy==5.3.1 numpy pillow ifcopenshell
+      - name: Geometry and assets
+        run: |
+          gh release download building01-drawings -R ${{ github.repository }} -p meridian_block_v7.ifc -D in
+          python brain/building01/video/geom_cache.py in/meridian_block_v7.ifc in/geom.npz
+          python brain/building01/video/fetch_interior.py assets/models assets/materials
+      - name: Render
+        run: |
+          mkdir -p out
+          SIZE=1920x1080 SAMPLES=220 python brain/building01/video/interior.py in/geom.npz assets/models assets/materials out ${{ matrix.view }} | grep -v "^Fra\|Time:"
+          test -s out/${{ matrix.view }}.png
+      - name: Save to the release
+        run: gh release upload $TAG out/${{ matrix.view }}.png -R ${{ github.repository }} --clobber
