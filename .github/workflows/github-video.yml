@@ -97,7 +97,7 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      max-parallel: 17
+      max-parallel: 16
       matrix:
         include:
           - {name: day-00, scene: day, part: "0/16"}

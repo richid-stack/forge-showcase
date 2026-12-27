@@ -42,6 +42,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 16      # leave 4 of the account's 20 runners free (see CLAUDE.md)
       matrix:
         view: ${{ fromJSON(needs.release.outputs.views) }}
     steps:

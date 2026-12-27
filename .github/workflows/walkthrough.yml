@@ -1,6 +1,6 @@
 name: walkthrough
 
-# The full walk through the building: renders the new shots on 20 runners, takes the lobby and living room frames
+# The full walk through the building: renders the new shots on 16 runners, takes the lobby and living room frames
 # already rendered, then cuts the film, adds sound and saves it to the release. Runs when triggers/walkthrough.txt changes.
 on:
   workflow_dispatch:
@@ -27,8 +27,9 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
+      max-parallel: 16      # leave 4 of the account's 20 runners free (see CLAUDE.md)
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,7 +60,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p out
-          SIZE=1920x1080 SAMPLES=48 python brain/building01/video/walk2.py in/geom.npz assets/models assets/materials out ${{ matrix.part }}/20 | grep "^saved"
+          SIZE=1920x1080 SAMPLES=48 python brain/building01/video/walk2.py in/geom.npz assets/models assets/materials out ${{ matrix.part }}/32 | grep "^saved"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
