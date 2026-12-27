@@ -1,2 +1,2 @@
-lobby, lift and stairs, plus the window view again
-views: window,lobby,lift,stairs
+lobby, lift and stairs with the lettering fixed
+views: lobby,lift,stairs
