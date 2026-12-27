@@ -76,6 +76,7 @@ jobs:
             echo
             echo "Plans for every level, roof plan, four elevations, two sections and door and window schedules. A1 sheets, 1:100 when printed at 100 %."
             echo "Drawn from the coordinated model (meridian_block_v7.ifc), which passes the clash, facade and IDS checks in this release."
+            echo "Corrected 27 December 2026: lift doors and cars now meet on every level, and apartment furniture no longer blocks doors (the file keeps its v7 name so the video workflows still find it)."
             echo
             echo "Educational preliminary design. Not checked or stamped by a licensed architect or engineer. NOT FOR CONSTRUCTION."
           } > RELEASE.md
