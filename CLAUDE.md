@@ -1,8 +1,8 @@
 # Working rules
 
-## Runner limit (set by Richard, 2026-12-27)
+## Runner limit (set by the owner, 2026-12-27)
 
-The GitHub account has 20 runners in total, shared with Richard's other jobs. Always leave 4 free.
+The GitHub account has 20 runners in total, shared with the owner's other jobs. Always leave 4 free.
 
 - Every matrix job sets `max-parallel: 16` (or lower) under `strategy`.
 - Do not run two large renders at the same time: together they must stay within 16.
