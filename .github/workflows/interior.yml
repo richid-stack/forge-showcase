@@ -22,7 +22,18 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      views: ${{ steps.pick.outputs.views }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: triggers
+      - id: pick
+        # a line "views: a,b" in the trigger file renders only those
+        run: |
+          v=$(sed -n 's/^views: *//p' triggers/interior.txt | head -1)
+          v=${v:-living,kitchen,window,bedroom,bathroom,lobby,lift,stairs}
+          echo "views=$(python3 -c 'import json,sys; print(json.dumps([x.strip() for x in sys.argv[1].split(",") if x.strip().isalpha()]))' "$v")" >> "$GITHUB_OUTPUT"
       - run: gh release view $TAG -R ${{ github.repository }} >/dev/null 2>&1 || gh release create $TAG -R ${{ github.repository }} --title "Building 01 interior" --notes "Pictures of the furnished level 8 corner apartment. Furniture and finishes are set dressing (CC0 assets from Poly Haven and ambientCG), and the surroundings are invented."
 
   render:
@@ -32,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        view: [living, kitchen, window, bedroom, bathroom]
+        view: ${{ fromJSON(needs.release.outputs.views) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,15 +57,24 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
           pip install -q bpy==5.3.1 numpy pillow ifcopenshell
+      - name: Keep the downloaded assets between runs
+        id: assets
+        uses: actions/cache@v4
+        with:
+          path: assets
+          key: interior-assets-${{ hashFiles('brain/building01/video/fetch_interior.py') }}
       - name: Geometry and assets
+        env:
+          HAVE: ${{ steps.assets.outputs.cache-hit }}
         run: |
           gh release download building01-drawings -R ${{ github.repository }} -p meridian_block_v7.ifc -D in
           python brain/building01/video/geom_cache.py in/meridian_block_v7.ifc in/geom.npz
-          python brain/building01/video/fetch_interior.py assets/models assets/materials
+          [ "$HAVE" = "true" ] || python brain/building01/video/fetch_interior.py assets/models assets/materials
       - name: Render
         run: |
           mkdir -p out
-          SIZE=1920x1080 SAMPLES=220 python brain/building01/video/interior.py in/geom.npz assets/models assets/materials out ${{ matrix.view }} | grep -v "^Fra\|Time:"
+          case "${{ matrix.view }}" in lobby|lift|stairs) S=core_views.py ;; *) S=interior.py ;; esac
+          SIZE=1920x1080 SAMPLES=220 python brain/building01/video/$S in/geom.npz assets/models assets/materials out ${{ matrix.view }} | grep -v "^Fra\|Time:"
           test -s out/${{ matrix.view }}.png
       - name: Save to the release
         run: gh release upload $TAG out/${{ matrix.view }}.png -R ${{ github.repository }} --clobber

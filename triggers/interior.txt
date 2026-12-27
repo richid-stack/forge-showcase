@@ -1,1 +1,2 @@
-apartment stills 2: clean door corners and reflections
+lobby, lift and stairs, plus the window view again
+views: window,lobby,lift,stairs
