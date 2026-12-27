@@ -1,0 +1,102 @@
+name: walkthrough
+
+# The full walk through the building: renders the new shots on 20 runners, takes the lobby and living room frames
+# already rendered, then cuts the film, adds sound and saves it to the release. Runs when triggers/walkthrough.txt changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/walkthrough.txt"
+
+concurrency:
+  group: walkthrough
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  TAG: building01-interior
+  GH_TOKEN: ${{ github.token }}
+  EARLIER_RUN: "52070315007"   # the test walk film's run: lobby and living room frames
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy==5.3.1 numpy pillow ifcopenshell
+      - name: Keep the downloaded assets between runs
+        id: assets
+        uses: actions/cache@v4
+        with:
+          path: assets
+          key: interior-assets-${{ hashFiles('brain/building01/video/fetch_interior.py') }}
+      - name: Geometry and assets
+        env:
+          HAVE: ${{ steps.assets.outputs.cache-hit }}
+        run: |
+          gh release download building01-drawings -R ${{ github.repository }} -p meridian_block_v7.ifc -D in
+          python brain/building01/video/geom_cache.py in/meridian_block_v7.ifc in/geom.npz
+          [ "$HAVE" = "true" ] || python brain/building01/video/fetch_interior.py assets/models assets/materials
+      - name: Render
+        run: |
+          set -o pipefail
+          mkdir -p out
+          SIZE=1920x1080 SAMPLES=48 python brain/building01/video/walk2.py in/geom.npz assets/models assets/materials out ${{ matrix.part }}/20 | grep "^saved"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walkthrough-frames-${{ matrix.part }}
+          path: out/*.jpg
+          retention-days: 14
+
+  cut:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: walkthrough-frames-*
+          merge-multiple: true
+          path: frames
+      - name: Earlier frames (from the run, or from the copy kept in the release)
+        run: |
+          if gh run download $EARLIER_RUN -R ${{ github.repository }} -p 'walk-frames-*' -D earlier; then
+            find earlier -name 'f*.jpg' -exec cp {} frames/ \;
+          else
+            gh release download $TAG -R ${{ github.repository }} -p walk-frames-earlier.zip
+            unzip -q -n walk-frames-earlier.zip -d frames
+          fi
+          (cd frames && zip -q -0 ../walk-frames-earlier.zip f*.jpg)
+          gh release upload $TAG walk-frames-earlier.zip -R ${{ github.repository }} --clobber
+      - name: Cut the film and add sound
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q numpy pillow
+          python brain/building01/video/walk_film.py frames meridian-walkthrough.mp4
+          ls -la meridian-walkthrough.mp4
+      - name: Save to the release
+        run: gh release upload $TAG meridian-walkthrough.mp4 -R ${{ github.repository }} --clobber
