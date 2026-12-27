@@ -1,0 +1,88 @@
+name: walk
+
+# The short walk-through film: frames shared between 20 runners, then joined and saved to the release.
+# Runs when triggers/walk.txt changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/walk.txt"
+
+concurrency:
+  group: walk
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: building01-interior
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy==5.3.1 numpy pillow ifcopenshell
+      - name: Keep the downloaded assets between runs
+        id: assets
+        uses: actions/cache@v4
+        with:
+          path: assets
+          key: interior-assets-${{ hashFiles('brain/building01/video/fetch_interior.py') }}
+      - name: Geometry and assets
+        env:
+          HAVE: ${{ steps.assets.outputs.cache-hit }}
+        run: |
+          gh release download building01-drawings -R ${{ github.repository }} -p meridian_block_v7.ifc -D in
+          python brain/building01/video/geom_cache.py in/meridian_block_v7.ifc in/geom.npz
+          [ "$HAVE" = "true" ] || python brain/building01/video/fetch_interior.py assets/models assets/materials
+      - name: Render
+        run: |
+          mkdir -p out
+          SIZE=1920x1080 SAMPLES=48 python brain/building01/video/walk.py in/geom.npz assets/models assets/materials out ${{ matrix.part }}/20 | grep "^saved"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk-frames-${{ matrix.part }}
+          path: out/*.jpg
+          retention-days: 5
+
+  join:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: walk-frames-*
+          merge-multiple: true
+          path: frames
+      - name: Join into a film
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          n=$(ls frames/f*.jpg | wc -l)
+          echo "frames: $n"
+          test "$n" -eq 402
+          # the lobby and lift are frames 0-269, the apartment starts at 270
+          ffmpeg -loglevel error -y -framerate 24 -start_number 0 -i frames/f%04d.jpg -framerate 24 -start_number 270 -i frames/f%04d.jpg \
+            -filter_complex "[0:v]trim=end_frame=270,setpts=PTS-STARTPTS,fade=t=in:d=0.5,fade=t=out:s=258:n=12[a];[1:v]setpts=PTS-STARTPTS,fade=t=in:d=0.5,fade=t=out:s=120:n=12[b];[a][b]concat=n=2:v=1,format=yuv420p[v]" \
+            -map "[v]" -c:v libx264 -crf 18 -preset slow -movflags +faststart meridian-walk-test.mp4
+          ls -la meridian-walk-test.mp4
+      - name: Save to the release
+        run: gh release upload $TAG meridian-walk-test.mp4 -R ${{ github.repository }} --clobber
