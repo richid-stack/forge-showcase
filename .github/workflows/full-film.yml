@@ -1,7 +1,7 @@
 name: full-film
 
 # The whole film on one runner: build story, narrated walk inside, then the original ending (street, closing words,
-# credits) with one continuous soundtrack. Nothing is rendered. Runs when triggers/full-film.txt changes.
+# credits) with one continuous soundtrack, then captions. Nothing is rendered. Runs when triggers/full-film.txt changes.
 on:
   workflow_dispatch:
   push:
@@ -32,7 +32,7 @@ jobs:
           path: voices
       - name: Tools and films
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-inter > /dev/null
           pip install -q numpy pillow
           gh release download building01-video -R ${{ github.repository }} -p meridian-block-build-full.mp4 -O build.mp4
           gh release download building01-interior -R ${{ github.repository }} -p meridian-walkthrough.mp4 -O walk-in.mp4
@@ -42,7 +42,11 @@ jobs:
         run: |
           python brain/building01/video/full_film.py build.mp4 meridian-walkthrough.mp4 voices/narration/clips video/soundtrack.py meridian-block-full.mp4
           ls -la meridian-block-full.mp4
+      - name: Captions
+        run: |
+          python brain/building01/video/captions.py plan.json voices/narration/clips.json meridian-block-full.mp4 meridian-block-captions.srt meridian-block-full-captioned.mp4
+          ls -la meridian-block-full-captioned.mp4 meridian-block-captions.srt
       - name: Save to the releases
         run: |
           gh release upload building01-interior meridian-walkthrough.mp4 -R ${{ github.repository }} --clobber
-          gh release upload building01-video meridian-block-full.mp4 -R ${{ github.repository }} --clobber
+          gh release upload building01-video meridian-block-full.mp4 meridian-block-full-captioned.mp4 meridian-block-captions.srt -R ${{ github.repository }} --clobber
