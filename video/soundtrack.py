@@ -103,6 +103,13 @@ talk = np.interp(np.arange(N), np.arange(len(talk)) * 480, np.clip(talk * 4, 0, 
 duck = 1 - 0.55 * talk
 
 mix = music * duck + street * (1 - 0.35 * talk) + voice
+for start, path, gain in plan.get("extra", []):                            # ready-made stereo effects, under the voice
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"],
+                         stdout=subprocess.PIPE, check=True).stdout
+    x = np.frombuffer(raw, np.float32).astype(float).reshape(-1, 2).T
+    a = int(start * SR)
+    b = min(N, a + x.shape[1])
+    mix[:, a:b] += gain * x[:, :b - a] * (1 - 0.35 * talk[a:b])
 mix *= np.clip(T / 1.0, 0, 1) * np.clip((plan["duration"] - T) / 2.0, 0, 1)
 peak = np.abs(mix).max()
 if peak > 0.89:

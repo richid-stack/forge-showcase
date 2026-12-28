@@ -1,7 +1,7 @@
 name: full-film
 
-# Puts the walk-through (with its current sound) into the long build film, just before the credits, on one runner.
-# Nothing is rendered. Runs when triggers/full-film.txt changes.
+# The whole film on one runner: build story, narrated walk inside, then the original ending (street, closing words,
+# credits) with one continuous soundtrack. Nothing is rendered. Runs when triggers/full-film.txt changes.
 on:
   workflow_dispatch:
   push:
@@ -20,27 +20,27 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           repository: richid-stack/forge-brain
           token: ${{ secrets.PRIVATE_REPO_ACCESS }}
           path: brain
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/Busin.New
+          ref: meridian/narration
+          path: voices
       - name: Tools and films
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           pip install -q numpy pillow
           gh release download building01-video -R ${{ github.repository }} -p meridian-block-build-full.mp4 -O build.mp4
           gh release download building01-interior -R ${{ github.repository }} -p meridian-walkthrough.mp4 -O walk-in.mp4
-      - name: New sound for the walk-through
+      - name: Current sound for the walk-through on its own
         run: python brain/building01/video/walk_film.py walk-in.mp4 meridian-walkthrough.mp4
-      - name: Join, walk-through before the credits
+      - name: The whole film
         run: |
-          # the street shots end at 114.1 s of the build film, the credit card is fully up at 114.7 s
-          ffmpeg -loglevel error -y -i build.mp4 -i meridian-walkthrough.mp4 -filter_complex "[0:v]split[v0][v1];[0:a]asplit[a0][a1];\
-          [v0]trim=end=114.1,setpts=PTS-STARTPTS,fade=t=out:st=113.6:d=0.5,settb=AVTB[va];[a0]atrim=end=114.1,asetpts=PTS-STARTPTS,afade=t=out:st=113.6:d=0.5[aa];\
-          [1:v]setpts=PTS-STARTPTS,settb=AVTB[vb];[1:a]asetpts=PTS-STARTPTS,aresample=48000[ab];\
-          [v1]trim=start=114.7,setpts=PTS-STARTPTS,fade=t=in:d=0.4,settb=AVTB[vc];[a1]atrim=start=114.7,asetpts=PTS-STARTPTS,afade=t=in:d=0.4[ac];\
-          [va][aa][vb][ab][vc][ac]concat=n=3:v=1:a=1[v][a]" -map "[v]" -map "[a]" -fps_mode vfr -c:v libx264 -crf 18 -preset medium \
-            -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart meridian-block-full.mp4
+          python brain/building01/video/full_film.py build.mp4 meridian-walkthrough.mp4 voices/narration/clips video/soundtrack.py meridian-block-full.mp4
           ls -la meridian-block-full.mp4
       - name: Save to the releases
         run: |
