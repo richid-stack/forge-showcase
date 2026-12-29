@@ -1,0 +1,44 @@
+name: reel
+
+# The upright short, cut from the finished films on one runner. Nothing is rendered.
+# Runs when triggers/reel.txt changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/reel.txt"
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/Busin.New
+          ref: meridian/narration
+          path: voices
+      - name: Tools and films
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg librsvg2-bin fonts-inter > /dev/null
+          pip install -q numpy pillow
+          gh release download building01-video -R ${{ github.repository }} -p meridian-block-build-full.mp4 -O build.mp4
+          gh release download building01-interior -R ${{ github.repository }} -p meridian-walkthrough.mp4 -O walk.mp4
+      - name: The short
+        run: |
+          python brain/building01/video/reel.py build.mp4 walk.mp4 voices/narration/clips video/soundtrack.py meridian-block-short.mp4
+          ls -la meridian-block-short.mp4
+      - name: Save to the release
+        run: gh release upload building01-video meridian-block-short.mp4 -R ${{ github.repository }} --clobber
