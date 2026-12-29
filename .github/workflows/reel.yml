@@ -1,6 +1,7 @@
 name: reel
 
-# The upright short, cut from the finished films on one runner. Nothing is rendered.
+# The upright shorts, cut from the finished films on one runner. Nothing is rendered.
+# triggers/reel.txt lists which cuts to make on its first line: intro clashes 801 drawing.
 # Runs when triggers/reel.txt changes.
 on:
   workflow_dispatch:
@@ -36,9 +37,13 @@ jobs:
           pip install -q numpy pillow
           gh release download building01-video -R ${{ github.repository }} -p meridian-block-build-full.mp4 -O build.mp4
           gh release download building01-interior -R ${{ github.repository }} -p meridian-walkthrough.mp4 -O walk.mp4
-      - name: The short
+      - name: The shorts
         run: |
-          python brain/building01/video/reel.py build.mp4 walk.mp4 voices/narration/clips video/soundtrack.py meridian-block-short.mp4
-          ls -la meridian-block-short.mp4
+          mkdir out
+          for cut in $(head -1 triggers/reel.txt); do
+            case "$cut" in intro) name=meridian-block-short.mp4 ;; *) name=meridian-block-short-$cut.mp4 ;; esac
+            python brain/building01/video/reel.py build.mp4 walk.mp4 voices/narration/clips video/soundtrack.py "out/$name" "$cut"
+          done
+          ls -la out
       - name: Save to the release
-        run: gh release upload building01-video meridian-block-short.mp4 -R ${{ github.repository }} --clobber
+        run: gh release upload building01-video out/*.mp4 -R ${{ github.repository }} --clobber
