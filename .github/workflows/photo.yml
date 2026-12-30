@@ -1,0 +1,107 @@
+name: photo
+
+# The photo-real picture of the floating ring. triggers/photo.txt, first line:
+#   "test <view>"  one machine, small picture      "final <view>"  16 tiles at full size, then joined
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/photo.txt"
+
+concurrency:
+  group: photo
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ring-concept
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.p.outputs.parts }}
+      mode: ${{ steps.p.outputs.mode }}
+      view: ${{ steps.p.outputs.view }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          read -r mode view _ < triggers/photo.txt
+          if [ "$mode" = "final" ]; then parts='[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]'; else parts='[0]'; fi
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"; echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "view=${view:-hero}" >> "$GITHUB_OUTPUT"
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 16      # leave 4 of the account's 20 runners free (see CLAUDE.md)
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy==5.3.1 numpy pillow scipy
+      - name: Keep the downloaded assets between runs
+        id: assets
+        uses: actions/cache@v4
+        with:
+          path: assets
+          key: ring-assets-${{ hashFiles('brain/concepts/photo_assets.py') }}
+      - name: Assets
+        if: steps.assets.outputs.cache-hit != 'true'
+        run: python brain/concepts/photo_assets.py assets
+      - name: Render
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          VIEW: ${{ needs.plan.outputs.view }}
+        run: |
+          mkdir -p out
+          if [ "$MODE" = "final" ]; then args="2160 220 ${{ matrix.part }}/16"; else args="900 48 0/1"; fi
+          set -o pipefail
+          python brain/concepts/photo.py assets out/tile${{ matrix.part }}.png $args $VIEW 2>&1 | grep -E "^(loaded|sky|rendered)|Error|error|Traceback|File |^  |Peak|Saved" | tail -80
+          test -f out/tile${{ matrix.part }}.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tile-${{ matrix.part }}
+          path: out/
+          retention-days: 3
+
+  join:
+    needs: [plan, render]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tile-*
+          merge-multiple: true
+          path: tiles
+      - name: Finish and save to the release
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          VIEW: ${{ needs.plan.outputs.view }}
+        run: |
+          pip install -q numpy pillow
+          name="ring-photo-$VIEW"; [ "$MODE" = "final" ] || name="ring-test-$VIEW"
+          if [ "$MODE" = "final" ]; then python3 brain/concepts/photo_post.py tiles $name.jpg; else python3 brain/concepts/photo_post.py tiles/tile0.png $name.jpg; fi
+          gh release view $TAG -R ${{ github.repository }} >/dev/null 2>&1 || gh release create $TAG -R ${{ github.repository }} -t "Floating ring concept" -n "Concept pictures"
+          gh release upload $TAG $name.jpg -R ${{ github.repository }} --clobber
