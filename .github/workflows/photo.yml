@@ -31,7 +31,9 @@ jobs:
       - id: p
         run: |
           read -r mode view _ < triggers/photo.txt
-          if [ "$mode" = "final" ]; then parts='[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]'; else parts='[0]'; fi
+          if [ "$mode" = "final" ]; then parts='[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]'
+          elif [ "$view" = "look" ]; then parts='[0,1,2,3,4,5,6,7,8]'
+          else parts='[0]'; fi
           echo "parts=$parts" >> "$GITHUB_OUTPUT"; echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "view=${view:-hero}" >> "$GITHUB_OUTPUT"
 
   render:
@@ -72,8 +74,13 @@ jobs:
         run: |
           mkdir -p out
           if [ "$MODE" = "final" ]; then args="2160 220 ${{ matrix.part }}/16"; else args="900 48 0/1"; fi
+          script=brain/concepts/photo.py; last=$VIEW
+          if [ "$VIEW" = "look" ]; then
+            script=brain/concepts/look.py; last=""
+            if [ "$MODE" = "final" ]; then args="2508 160 ${{ matrix.part }}/16"; else args="1254 40 ${{ matrix.part }}/9"; fi
+          fi
           set -o pipefail
-          python brain/concepts/photo.py assets out/tile${{ matrix.part }}.png $args $VIEW 2>&1 | grep -E "^(loaded|sky|rendered)|Error|error|Traceback|File |^  |Peak|Saved" | tail -80
+          python $script assets out/tile${{ matrix.part }}.png $args $last 2>&1 | grep -E "^(loaded|sky|plants|built|rendered)|Error|error|Traceback|File |^  |Peak|Saved" | tail -80
           test -f out/tile${{ matrix.part }}.png
       - uses: actions/upload-artifact@v4
         with:
@@ -102,6 +109,6 @@ jobs:
         run: |
           pip install -q numpy pillow
           name="ring-photo-$VIEW"; [ "$MODE" = "final" ] || name="ring-test-$VIEW"
-          if [ "$MODE" = "final" ]; then python3 brain/concepts/photo_post.py tiles $name.jpg; else python3 brain/concepts/photo_post.py tiles/tile0.png $name.jpg; fi
+          if [ "$MODE" = "final" ] || [ "$VIEW" = "look" ]; then python3 brain/concepts/photo_post.py tiles $name.jpg; else python3 brain/concepts/photo_post.py tiles/tile0.png $name.jpg; fi
           gh release view $TAG -R ${{ github.repository }} >/dev/null 2>&1 || gh release create $TAG -R ${{ github.repository }} -t "Floating ring concept" -n "Concept pictures"
           gh release upload $TAG $name.jpg -R ${{ github.repository }} --clobber
