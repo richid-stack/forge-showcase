@@ -1,7 +1,8 @@
 name: reveal
 
 # The moving photo-real shot of the floating ring. triggers/reveal.txt, first line:
-#   "test"  three single frames, to check the look and time them     "full"  all 150 frames in 32 parts
+#   "test <shot>"  a few single frames to check the look     "full <shot>"  every frame, in 32 parts
+# shot: reveal (150 frames) or build (180 frames)
 on:
   workflow_dispatch:
   push:
@@ -24,13 +25,17 @@ jobs:
     outputs:
       parts: ${{ steps.p.outputs.parts }}
       mode: ${{ steps.p.outputs.mode }}
+      shot: ${{ steps.p.outputs.shot }}
     steps:
       - uses: actions/checkout@v4
       - id: p
         run: |
-          read -r mode _ < triggers/reveal.txt
+          read -r mode shot _ < triggers/reveal.txt
+          shot=${shot:-reveal}
           if [ "$mode" = "full" ]; then parts=$(python3 -c 'import json; print(json.dumps([f"{i}/32" for i in range(32)]))')
+          elif [ "$shot" = "build" ]; then parts='["30","66","97","125","158","179"]'
           else parts='["0","75","149"]'; fi
+          echo "shot=$shot" >> "$GITHUB_OUTPUT"
           echo "parts=$parts" >> "$GITHUB_OUTPUT"; echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
   render:
@@ -68,6 +73,7 @@ jobs:
         env:
           ASPECT: "1.7778"
           FRAMES: ${{ matrix.part }}
+          SHOT: ${{ needs.plan.outputs.shot }}
         run: |
           mkdir -p out
           set -o pipefail
@@ -96,16 +102,18 @@ jobs:
       - name: Finish and save to the release
         env:
           MODE: ${{ needs.plan.outputs.mode }}
+          SHOT: ${{ needs.plan.outputs.shot }}
         run: |
           pip install -q numpy pillow
           which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+          total=150; [ "$SHOT" = "build" ] && total=180
           if [ "$MODE" = "full" ]; then
-            test "$(ls frames/f*.png | wc -l)" = 150
-            python brain/concepts/video/reveal_join.py frames ring-reveal.mp4
-            files=ring-reveal.mp4
+            test "$(ls frames/f*.png | wc -l)" = $total
+            python brain/concepts/video/reveal_join.py frames ring-$SHOT.mp4
+            files=ring-$SHOT.mp4
           else
-            python brain/concepts/video/reveal_join.py frames ring-reveal-test.mp4
-            k=0; for f in finished/*.jpg; do cp $f ring-reveal-test-$k.jpg; k=$((k+1)); done
-            files=$(ls ring-reveal-test-*.jpg)
+            python brain/concepts/video/reveal_join.py frames ring-$SHOT-test.mp4
+            k=0; for f in finished/*.jpg; do cp $f ring-$SHOT-test-$k.jpg; k=$((k+1)); done
+            files=$(ls ring-$SHOT-test-*.jpg)
           fi
           gh release upload $TAG $files -R ${{ github.repository }} --clobber
