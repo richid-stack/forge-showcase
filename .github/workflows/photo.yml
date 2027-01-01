@@ -32,7 +32,7 @@ jobs:
         run: |
           read -r mode view _ < triggers/photo.txt
           if [ "$mode" = "final" ]; then parts='[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]'
-          elif [ "$view" = "look" ]; then parts='[0,1,2,3,4,5,6,7,8]'
+          elif [ "$view" = "look" ] || [ "$view" = "tall" ]; then parts='[0,1,2,3,4,5,6,7,8]'
           else parts='[0]'; fi
           echo "parts=$parts" >> "$GITHUB_OUTPUT"; echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "view=${view:-hero}" >> "$GITHUB_OUTPUT"
 
@@ -75,7 +75,10 @@ jobs:
           mkdir -p out
           if [ "$MODE" = "final" ]; then args="2160 220 ${{ matrix.part }}/16"; else args="900 48 0/1"; fi
           script=brain/concepts/photo.py; last=$VIEW
-          if [ "$VIEW" = "look" ]; then
+          if [ "$VIEW" = "tall" ]; then                         # the upright frame for the video
+            export ASPECT=1.7778; VIEW=look
+            args="1080 48 ${{ matrix.part }}/9"; script=brain/concepts/look.py; last=""
+          elif [ "$VIEW" = "look" ]; then
             script=brain/concepts/look.py; last=""
             if [ "$MODE" = "final" ]; then args="2508 160 ${{ matrix.part }}/16"; else args="1254 40 ${{ matrix.part }}/9"; fi
           fi
@@ -109,6 +112,6 @@ jobs:
         run: |
           pip install -q numpy pillow
           name="ring-photo-$VIEW"; [ "$MODE" = "final" ] || name="ring-test-$VIEW"
-          if [ "$MODE" = "final" ] || [ "$VIEW" = "look" ]; then python3 brain/concepts/photo_post.py tiles $name.jpg; else python3 brain/concepts/photo_post.py tiles/tile0.png $name.jpg; fi
+          if [ "$MODE" = "final" ] || [ "$VIEW" = "look" ] || [ "$VIEW" = "tall" ]; then python3 brain/concepts/photo_post.py tiles $name.jpg; else python3 brain/concepts/photo_post.py tiles/tile0.png $name.jpg; fi
           gh release view $TAG -R ${{ github.repository }} >/dev/null 2>&1 || gh release create $TAG -R ${{ github.repository }} -t "Floating ring concept" -n "Concept pictures"
           gh release upload $TAG $name.jpg -R ${{ github.repository }} --clobber
