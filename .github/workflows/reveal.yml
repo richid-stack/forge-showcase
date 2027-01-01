@@ -1,0 +1,111 @@
+name: reveal
+
+# The moving photo-real shot of the floating ring. triggers/reveal.txt, first line:
+#   "test"  three single frames, to check the look and time them     "full"  all 150 frames in 32 parts
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/reveal.txt"
+
+concurrency:
+  group: photo          # never two large renders at once (see CLAUDE.md)
+
+permissions:
+  contents: write
+
+env:
+  TAG: ring-concept
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.p.outputs.parts }}
+      mode: ${{ steps.p.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          read -r mode _ < triggers/reveal.txt
+          if [ "$mode" = "full" ]; then parts=$(python3 -c 'import json; print(json.dumps([f"{i}/32" for i in range(32)]))')
+          else parts='["0","75","149"]'; fi
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"; echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 16      # leave 4 of the account's 20 runners free (see CLAUDE.md)
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy==5.3.1 numpy pillow scipy
+      - name: Keep the downloaded assets between runs
+        id: assets
+        uses: actions/cache@v4
+        with:
+          path: assets
+          key: ring-assets-${{ hashFiles('brain/concepts/photo_assets.py') }}
+      - name: Assets
+        if: steps.assets.outputs.cache-hit != 'true'
+        run: python brain/concepts/photo_assets.py assets
+      - name: Render
+        env:
+          ASPECT: "1.7778"
+          FRAMES: ${{ matrix.part }}
+        run: |
+          mkdir -p out
+          set -o pipefail
+          python brain/concepts/look.py assets out/still.png 900 40 0/1 2>&1 | grep --line-buffered -E "^(built|moving|rendered)|Error|error|Traceback|File |^  "
+          ls out/f*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ strategy.job-index }}
+          path: out/f*.png
+          retention-days: 3
+
+  join:
+    needs: [plan, render]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          merge-multiple: true
+          path: frames
+      - name: Finish and save to the release
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+        run: |
+          pip install -q numpy pillow
+          which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+          if [ "$MODE" = "full" ]; then
+            test "$(ls frames/f*.png | wc -l)" = 150
+            python brain/concepts/video/reveal_join.py frames ring-reveal.mp4
+            files=ring-reveal.mp4
+          else
+            python brain/concepts/video/reveal_join.py frames ring-reveal-test.mp4
+            k=0; for f in finished/*.jpg; do cp $f ring-reveal-test-$k.jpg; k=$((k+1)); done
+            files=$(ls ring-reveal-test-*.jpg)
+          fi
+          gh release upload $TAG $files -R ${{ github.repository }} --clobber
