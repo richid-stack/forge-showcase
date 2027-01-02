@@ -1,0 +1,126 @@
+name: tour
+
+# The wide outside tour of the floating ring. triggers/tour.txt, first line:
+#   "test [shot ...]"  first and last frame of each shot      "full <shot> [shot ...]"  all 180 frames of each
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/tour.txt"
+
+concurrency:
+  group: photo          # never two large renders at once (see CLAUDE.md)
+
+permissions:
+  contents: write
+
+env:
+  TAG: ring-concept
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.p.outputs.jobs }}
+      shots: ${{ steps.p.outputs.shots }}
+      mode: ${{ steps.p.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          words = open("triggers/tour.txt").readline().split()
+          mode = words[0]
+          shots = words[1:] or "approach bridge water root falls climb roof farewell".split()
+          if mode == "full":   # 32 parts a shot, 16 shots at the very most (a matrix holds 256 jobs)
+              jobs = [{"shot": s, "frames": f"{i}/32"} for s in shots for i in range(32)]
+          else:
+              jobs = [{"shot": s, "frames": "0,179"} for s in shots]
+          print("mode=" + mode); print("shots=" + json.dumps(shots)); print("jobs=" + json.dumps(jobs))
+          PY
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 16      # leave 4 of the account's 20 runners free (see CLAUDE.md)
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libgl1 > /dev/null
+          pip install -q bpy==5.3.1 numpy pillow scipy
+      - name: Keep the downloaded assets between runs
+        id: assets
+        uses: actions/cache@v4
+        with:
+          path: assets
+          key: ring-assets-${{ hashFiles('brain/concepts/photo_assets.py') }}
+      - name: Assets
+        if: steps.assets.outputs.cache-hit != 'true'
+        run: python brain/concepts/photo_assets.py assets
+      - name: Render
+        env:
+          ASPECT: "0.5625"
+          FRAMES: ${{ matrix.frames }}
+          SHOT: ${{ matrix.shot }}
+        run: |
+          mkdir -p out
+          set -o pipefail
+          python brain/concepts/look.py assets out/still.png 1600 40 0/1 2>&1 | grep --line-buffered -E "^(built|moving|rendered)|Error|error|Traceback|File |^  "
+          ls out/f*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.shot }}-${{ strategy.job-index }}
+          path: out/f*.png
+          retention-days: 5
+
+  join:
+    needs: [plan, render]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shot: ${{ fromJSON(needs.plan.outputs.shots) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          path: brain
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-${{ matrix.shot }}-*
+          merge-multiple: true
+          path: frames
+      - name: Finish and save to the release
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          SHOT: ${{ matrix.shot }}
+        run: |
+          pip install -q numpy pillow
+          which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+          if [ "$MODE" = "full" ]; then
+            test "$(ls frames/f*.png | wc -l)" = 180
+            python brain/concepts/video/reveal_join.py frames tour-$SHOT.mp4
+            gh release upload $TAG tour-$SHOT.mp4 -R ${{ github.repository }} --clobber
+          else
+            python brain/concepts/video/reveal_join.py frames test.mp4
+            k=0; for f in finished/*.jpg; do cp $f tour-$SHOT-test-$k.jpg; k=$((k+1)); done
+            gh release upload $TAG tour-$SHOT-test-*.jpg -R ${{ github.repository }} --clobber
+          fi
