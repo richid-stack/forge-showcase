@@ -1,0 +1,33 @@
+name: publish
+
+# Puts a finished video, mixed away from the runners, into a release. The file waits on a throwaway
+# branch of forge-brain; triggers/publish.txt holds: <branch> <file> <release tag>
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "triggers/publish.txt"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          read -r branch file tag < triggers/publish.txt
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"; echo "file=$file" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: richid-stack/forge-brain
+          token: ${{ secrets.PRIVATE_REPO_ACCESS }}
+          ref: ${{ steps.p.outputs.branch }}
+          path: drop
+      - run: gh release upload "$TAG" "drop/$FILE" -R ${{ github.repository }} --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.p.outputs.tag }}
+          FILE: ${{ steps.p.outputs.file }}
